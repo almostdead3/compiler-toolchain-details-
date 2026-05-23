@@ -1,4 +1,4 @@
-name: Inspect Compiler Toolchain Details
+name: Inspect Clang Toolchain Details
 
 on:
   workflow_dispatch:
@@ -7,14 +7,6 @@ on:
         description: 'URL of the Clang Tarball (.tar.gz / .tar.xz)'
         required: true
         default: ''
-      gcc_64_url:
-        description: 'URL of the AArch64 GCC Binutils Tarball'
-        required: false
-        default: 'https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/android-10.0.0_r47.tar.gz'
-      gcc_32_url:
-        description: 'URL of the ARM32 GCC Binutils Tarball'
-        required: false
-        default: 'https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/android-10.0.0_r47.tar.gz'
 
 jobs:
   inspect:
@@ -25,25 +17,12 @@ jobs:
         with:
           swap-size-gb: 4
 
-      - name: Download and Extract Toolchains
+      - name: Download and Extract Clang
         run: |
-          mkdir -p inspect_clang inspect_gcc64 inspect_gcc32
-          
+          mkdir -p inspect_clang
           echo "Downloading Clang..."
           curl -RLO "${{ github.event.inputs.clang_url }}"
           tar -C inspect_clang/ -xf $(basename "${{ github.event.inputs.clang_url }}") || true
-          
-          if [ ! -z "${{ github.event.inputs.gcc_64_url }}" ]; then
-            echo "Downloading 64-bit GCC Binutils..."
-            curl -RLO "${{ github.event.inputs.gcc_64_url }}"
-            tar -C inspect_gcc64/ -xf $(basename "${{ github.event.inputs.gcc_64_url }}") || true
-          fi
-          
-          if [ ! -z "${{ github.event.inputs.gcc_32_url }}" ]; then
-            echo "Downloading 32-bit GCC Binutils..."
-            curl -RLO "${{ github.event.inputs.gcc_32_url }}"
-            tar -C inspect_gcc32/ -xf $(basename "${{ github.event.inputs.gcc_32_url }}") || true
-          fi
 
       - name: Inspect Clang Compiler Details
         run: |
@@ -70,30 +49,27 @@ jobs:
           echo "============================================================="
           ls -la inspect_clang/bin/
 
-      - name: Inspect GCC Binutils (64-bit & 32-bit Cross-Linkers)
+      - name: Inspect LLVMgold Plugin Details
         run: |
-          if [ -d "inspect_gcc64/bin" ]; then
-            echo "============================================================="
-            echo "ROUTING TO AARCH64 GCC (64-BIT BINUTILS)"
-            echo "============================================================="
-            echo "Available Binutils Tools:"
-            ls -1 inspect_gcc64/bin/
-            
-            echo "-------------------------------------------------------------"
-            echo "Main Linker version info (ld):"
-            LINKER_64=$(ls inspect_gcc64/bin/*-ld | head -n 1)
-            $LINKER_64 --version | head -n 3
-          fi
+          echo "============================================================="
+          echo "LOCATING LLVMGOLD.SO IN TOOLCHAIN"
+          echo "============================================================="
+          # Finds the file dynamically whether it is under lib, lib64, or lib/bfd/
+          GOLD_PATH=$(find inspect_clang/ -name "LLVMgold.so" | head -n 1)
           
-          if [ -d "inspect_gcc32/bin" ]; then
-            echo "============================================================="
-            echo "ROUTING TO ARM32 GCC (32-BIT COMPAT BINUTILS)"
-            echo "============================================================="
-            echo "Available Binutils Tools:"
-            ls -1 inspect_gcc32/bin/
+          if [ ! -z "$GOLD_PATH" ]; then
+            echo "Found plugin at: $GOLD_PATH"
+            echo "-------------------------------------------------------------"
+            echo "Binary properties (Architecture & ELF profile):"
+            file "$GOLD_PATH"
             
             echo "-------------------------------------------------------------"
-            echo "Main Linker version info (ld):"
-            LINKER_32=$(ls inspect_gcc32/bin/*-ld | head -n 1)
-            $LINKER_32 --version | head -n 3
+            echo "Internal Build ID and Version Notes:"
+            readelf -n "$GOLD_PATH" || echo "No internal note section available."
+            
+            echo "-------------------------------------------------------------"
+            echo "Dynamic Dependencies (Shared Library Links):"
+            ldd "$GOLD_PATH" || echo "Static or target mismatch prevents ldd execution."
+          else
+            echo "LLVMgold.so was not found in this Clang distribution archive."
           fi

@@ -1,0 +1,99 @@
+name: Inspect Compiler Toolchain Details
+
+on:
+  workflow_dispatch:
+    inputs:
+      clang_url:
+        description: 'URL of the Clang Tarball (.tar.gz / .tar.xz)'
+        required: true
+        default: ''
+      gcc_64_url:
+        description: 'URL of the AArch64 GCC Binutils Tarball'
+        required: false
+        default: 'https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/aarch64/aarch64-linux-android-4.9/+archive/refs/tags/android-10.0.0_r47.tar.gz'
+      gcc_32_url:
+        description: 'URL of the ARM32 GCC Binutils Tarball'
+        required: false
+        default: 'https://android.googlesource.com/platform/prebuilts/gcc/linux-x86/arm/arm-linux-androideabi-4.9/+archive/refs/tags/android-10.0.0_r47.tar.gz'
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Maximize Build Environment Spaces
+        uses: pierotofy/set-swap-space@master
+        with:
+          swap-size-gb: 4
+
+      - name: Download and Extract Toolchains
+        run: |
+          mkdir -p inspect_clang inspect_gcc64 inspect_gcc32
+          
+          echo "Downloading Clang..."
+          curl -RLO "${{ github.event.inputs.clang_url }}"
+          tar -C inspect_clang/ -xf $(basename "${{ github.event.inputs.clang_url }}") || true
+          
+          if [ ! -z "${{ github.event.inputs.gcc_64_url }}" ]; then
+            echo "Downloading 64-bit GCC Binutils..."
+            curl -RLO "${{ github.event.inputs.gcc_64_url }}"
+            tar -C inspect_gcc64/ -xf $(basename "${{ github.event.inputs.gcc_64_url }}") || true
+          fi
+          
+          if [ ! -z "${{ github.event.inputs.gcc_32_url }}" ]; then
+            echo "Downloading 32-bit GCC Binutils..."
+            curl -RLO "${{ github.event.inputs.gcc_32_url }}"
+            tar -C inspect_gcc32/ -xf $(basename "${{ github.event.inputs.gcc_32_url }}") || true
+          fi
+
+      - name: Inspect Clang Compiler Details
+        run: |
+          echo "============================================================="
+          echo "CLANG BASIC VERSION & VENDOR TEXT"
+          echo "============================================================="
+          ./inspect_clang/bin/clang --version
+          
+          echo "============================================================="
+          echo "CLANG INTERNAL TARGETS & RESOURCE DIRECTORIES"
+          echo "============================================================="
+          echo "Resource Directory Path:"
+          ./inspect_clang/bin/clang -print-resource-dir
+          echo "Selected Target Architecture Config:"
+          ./inspect_clang/bin/clang -print-target-triple
+          
+          echo "============================================================="
+          echo "CLANG ROOT DIRECTORY STRUCTURAL LAYOUT"
+          echo "============================================================="
+          ls -la inspect_clang/
+          
+          echo "============================================================="
+          echo "CHECKING BINARY CONTENTS OF THE bin FOLDER"
+          echo "============================================================="
+          ls -la inspect_clang/bin/
+
+      - name: Inspect GCC Binutils (64-bit & 32-bit Cross-Linkers)
+        run: |
+          if [ -d "inspect_gcc64/bin" ]; then
+            echo "============================================================="
+            echo "ROUTING TO AARCH64 GCC (64-BIT BINUTILS)"
+            echo "============================================================="
+            echo "Available Binutils Tools:"
+            ls -1 inspect_gcc64/bin/
+            
+            echo "-------------------------------------------------------------"
+            echo "Main Linker version info (ld):"
+            LINKER_64=$(ls inspect_gcc64/bin/*-ld | head -n 1)
+            $LINKER_64 --version | head -n 3
+          fi
+          
+          if [ -d "inspect_gcc32/bin" ]; then
+            echo "============================================================="
+            echo "ROUTING TO ARM32 GCC (32-BIT COMPAT BINUTILS)"
+            echo "============================================================="
+            echo "Available Binutils Tools:"
+            ls -1 inspect_gcc32/bin/
+            
+            echo "-------------------------------------------------------------"
+            echo "Main Linker version info (ld):"
+            LINKER_32=$(ls inspect_gcc32/bin/*-ld | head -n 1)
+            $LINKER_32 --version | head -n 3
+          fi

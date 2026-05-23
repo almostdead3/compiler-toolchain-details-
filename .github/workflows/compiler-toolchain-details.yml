@@ -12,11 +12,6 @@ jobs:
   inspect:
     runs-on: ubuntu-latest
     steps:
-      - name: Maximize Build Environment Spaces
-        uses: pierotofy/set-swap-space@master
-        with:
-          swap-size-gb: 4
-
       - name: Download and Extract Clang
         run: |
           mkdir -p inspect_clang
